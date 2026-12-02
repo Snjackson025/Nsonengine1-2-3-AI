@@ -1,3 +1,6 @@
+#define VOICE_AGENT_IMPLEMENTATION
+#include "VoiceAgent/VoiceAgent.h"
+
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -75,7 +78,8 @@ public:
         return R"(#include <iostream>
 #include <string>
 
-int main() {
+int main(int argc, char** argv) {
+    { int va = voice_agent::Main(argc, argv); if (va >= 0) return va; }
     std::cout << "Hello from NsonEngine generated code!" << std::endl;
     return 0;
 }
