@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <sstream>
 #include <cctype>
+#include <algorithm>
+#include <ctime>
 
 namespace fs = std::filesystem;
 
@@ -287,11 +289,488 @@ public:
         std::cout << "4. Python Script\n";
         std::cout << "5. HTML Page\n";
     }
+
+    std::size_t HistoryCount() const { return history.size(); }
+};
+
+// ---------- Shared character helpers ----------
+static std::string CharLower(std::string text) {
+    for (char& c : text)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+static std::string CharTrim(const std::string& text) {
+    std::size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    std::size_t last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+static std::string CharNow() {
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char buffer[64];
+    std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &local);
+    return std::string(buffer);
+}
+
+// ============================================================
+// NSON — THE AI CHARACTER OF NSONENGINE
+// ============================================================
+// A real conversational character, built into NsonEngine itself.
+// It talks in typed chat (menu option 7), remembers the user across
+// runs in nson_memory.txt (name + facts, with remember / recall /
+// forget), answers from bundled knowledge about NsonEngine and
+// Saul's ecosystem, holds opinions, never guesses ("I do not know
+// that yet. I will not guess."), and acts on the engine's real
+// features from chat: it generates C++ classes, C++ projects,
+// Python scripts and HTML pages, lists templates, and shows the
+// generation history. It is a standard-library-only console build:
+// no microphone, camera or speaker, and no network, so live news
+// and weather are honestly unavailable, never invented.
+class NsonCharacter {
+private:
+    CodeGenerator& generator;
+    std::string memoryFile = "nson_memory.txt";
+    std::string userName;
+
+    struct KnowledgeEntry {
+        std::vector<std::string> keywords;
+        std::string answer;
+    };
+
+    static const std::vector<KnowledgeEntry>& Knowledge() {
+        static const std::vector<KnowledgeEntry> entries = {
+            {{"who are you", "what are you", "your name",
+              "introduce yourself"},
+             "I am Nson, the AI character of NsonEngine — Saul's code "
+             "maker. I talk with you here in typed chat, I remember "
+             "what you tell me, and I can generate real code for you: "
+             "C++ classes, full C++ projects, Python scripts, and HTML "
+             "pages, all written into NsonOutput/."},
+            {{"what is nsonengine", "what do you do",
+              "what does nsonengine do", "what is nson"},
+             "NsonEngine generates real files from templates: a C++ "
+             "class (header + implementation), a full C++ project "
+             "(main.cpp, CMakeLists.txt, README.md), a Python script, "
+             "or an HTML page. Names must start with a letter or "
+             "underscore and contain only letters, digits, and "
+             "underscores, and it never overwrites an existing file. "
+             "Ask me to generate one, list the templates, or show the "
+             "generation history."},
+            {{"template", "templates"},
+             "The template library has 5 templates: 1. C++ Main "
+             "Program, 2. C++ Class, 3. C++ Project, 4. Python Script, "
+             "5. HTML Page. Say 'list templates' to see them, or "
+             "'generate cpp class MyClass' to use one."},
+            {{"history", "generated"},
+             "Say 'show history' and I will list everything generated "
+             "in this session, with its language and path under "
+             "NsonOutput/."},
+            {{"remember", "memory"},
+             "Say 'remember' followed by a fact, for example 'remember "
+             "Saul prefers C++ projects'. I store it in "
+             "nson_memory.txt and it survives between runs. Say 'what "
+             "do you remember' to hear it back, or 'forget' followed "
+             "by words to remove a memory."},
+            {{"foxmail"},
+             "FoxMail is Saul's real, full-capable internet email and "
+             "calendar system, like Outlook — Work, Personal, and "
+             "Professional inboxes, multiple accounts, IMAP, "
+             "signatures, auto-reply, and the Foxmail AI assistant "
+             "inside. It is the polish bar for Saul's programs."},
+            {{"call-vars", "callvars", "black fox"},
+             "CALL-VARS is Saul's black fox AI assistant — it talks, "
+             "listens, remembers, does FoxMath and FoxMail, and moves "
+             "in 3D to 7D space. The Android version is Call_VarsAI14."},
+            {{"three-leg hub", "three leg hub", "hub"},
+             "The three-leg hub is one screen for all three legs of "
+             "Saul's code: Leg 1, his C++ projects; Leg 2, the Python "
+             "runner that runs them side by side; Leg 3, the C# "
+             "mimics. The last full run on November 29, 2026 passed "
+             "71 of 71."},
+            {{"2ndopinionaidr", "second opinion", "aidr"},
+             "2ndOpinionAIDR is Saul's medical second-opinion system — "
+             "it organizes a patient's medical information into a "
+             "structured report for clinician review. It never "
+             "diagnoses or prescribes."},
+            {{"call_varsai14", "call varsai14", "android"},
+             "Call_VarsAI14 is the triangle and VR C++ project turned "
+             "into a real Android app — a talking character with "
+             "voice, memory, 3D to 7D space, camera vision, and live "
+             "news and weather. It is built to make JARVIS pale in "
+             "comparison."},
+            {{"geofence"},
+             "GeoFenceAI is Saul's geographical advertisement engine — "
+             "it plays ads and commercials inside a square radius, "
+             "with circle, square, and triangle fences."},
+            {{"cloaking", "cloak"},
+             "CLOAKINGC_AI is Saul's cloaking simulation — a small "
+             "3-6-2 neural network tunes a cloak's transparency and "
+             "refraction over a 5-second run. Its character, Cloak, "
+             "talks about and controls the cloak."},
+            {{"forcefield", "force field"},
+             "ForceFieldAI9 is Saul's N-dimensional force field system "
+             "— 3 particles in 5 dimensions moving through 5 fields: "
+             "hyperspherical, reflective, drag, vortex, and coupled. "
+             "Its character is the Fieldkeeper."},
+            {{"websiteengineering", "website engineering", "architect"},
+             "WebsiteEngineeringSite is Saul's website engineering "
+             "project, with the Architect AI character inside."},
+            {{"ascension"},
+             "The Ascension Engine is one of Saul's C++ projects, "
+             "with its own AscensionCharacter AI inside."},
+            {{"new jerusalem"},
+             "New Jerusalem AI is Saul's knowledge, inquiry, "
+             "reasoning, reflection, and chronology system, with its "
+             "own KnowledgeCharacter AI inside."},
+            {{"blacklaw"},
+             "BlackLawAI is Saul's legal intelligence and case-analysis "
+             "engine — it organizes a case into facts, issues, "
+             "evidence, and timelines, and answers questions about "
+             "rights, evidence, and cases."},
+            {{"who built you", "who made you", "who is saul",
+              "about saul"},
+             "Saul built me. He started learning code in 2026 and has "
+             "built a portfolio of standalone programs — FoxMail, "
+             "CALL-VARS, the three-leg hub, 2ndOpinionAIDR, and more — "
+             "each in its own GitHub repository with its own workflow."},
+            {{"best project", "which project is the best",
+              "favourite project", "favorite project", "showcase"},
+             "In my opinion, FoxMail is the showcase — it is the "
+             "polish bar everything else is measured against. "
+             "CALL-VARS is the most ambitious character, and the "
+             "three-leg hub is the best proof of the whole portfolio "
+             "working together: 71 of 71 passing."},
+        };
+        return entries;
+    }
+
+    void LoadName() {
+        std::ifstream file(memoryFile);
+        if (!file) return;
+        std::string line;
+        while (std::getline(file, line)) {
+            if (line.rfind("name: ", 0) == 0) {
+                userName = CharTrim(line.substr(6));
+            }
+        }
+    }
+
+    void SaveLine(const std::string& line) {
+        std::ofstream file(memoryFile, std::ios::app);
+        if (file) file << line << "\n";
+    }
+
+    std::string RecallMemories() const {
+        std::ifstream file(memoryFile);
+        if (!file) return "I have not remembered anything yet.";
+        std::ostringstream output;
+        std::string line;
+        bool any = false;
+        output << "Here is what I remember:\n";
+        while (std::getline(file, line)) {
+            if (line.empty()) continue;
+            output << "- " << line << "\n";
+            any = true;
+        }
+        if (!any) return "I have not remembered anything yet.";
+        return output.str();
+    }
+
+    int ForgetMatching(const std::string& needle) {
+        std::ifstream file(memoryFile);
+        if (!file) return 0;
+        std::vector<std::string> kept;
+        std::string line;
+        int removed = 0;
+        std::string lowNeedle = CharLower(needle);
+        while (std::getline(file, line)) {
+            if (!lowNeedle.empty() &&
+                CharLower(line).find(lowNeedle) != std::string::npos) {
+                ++removed;
+            } else {
+                kept.push_back(line);
+            }
+        }
+        std::ofstream out(memoryFile, std::ios::trunc);
+        for (const auto& keptLine : kept) out << keptLine << "\n";
+        userName.clear();
+        LoadName();
+        return removed;
+    }
+
+    std::string Limits() const {
+        return "My honest limits: this is a typed console chat — I have "
+               "no microphone, camera, or speaker here, so I cannot hear "
+               "or see you and I cannot speak out loud. I have no "
+               "network in this standard-library build, so I cannot fetch "
+               "live news or weather, and I will not invent them. For "
+               "live data, ask the FoxMail assistant or Call_VarsAI14. "
+               "What I can do is talk, remember, and generate real code.";
+    }
+
+public:
+    explicit NsonCharacter(CodeGenerator& gen) : generator(gen) {
+        LoadName();
+    }
+
+    std::string Answer(const std::string& rawInput) {
+        std::string input = CharTrim(rawInput);
+        std::string lower = CharLower(input);
+        if (input.empty())
+            return "Ask me something — about NsonEngine, a template, or "
+                   "Saul's projects. Or say 'help'.";
+
+        if (lower == "help" || lower == "what can you do") {
+            return "I can: generate a C++ class, C++ project, Python "
+                   "script, or HTML page (say 'generate cpp class "
+                   "MyClass'); list templates; show history; tell you "
+                   "the time; remember things about you ('remember ...', "
+                   "'what do you remember', 'forget ...'); and answer "
+                   "questions about NsonEngine and Saul's projects. Say "
+                   "'exit' to go back to the menu.";
+        }
+
+        if (lower == "who are you" || lower == "what are you" ||
+            lower == "introduce yourself" ||
+            lower.find("your name") != std::string::npos) {
+            return Knowledge()[0].answer;
+        }
+
+        if (lower.rfind("my name is ", 0) == 0) {
+            std::string name = CharTrim(input.substr(11));
+            if (name.empty()) return "What name should I remember?";
+            // Replace any old name line.
+            std::ifstream file(memoryFile);
+            std::vector<std::string> kept;
+            std::string line;
+            if (file) {
+                while (std::getline(file, line)) {
+                    if (line.rfind("name: ", 0) != 0) kept.push_back(line);
+                }
+            }
+            std::ofstream out(memoryFile, std::ios::trunc);
+            for (const auto& keptLine : kept) out << keptLine << "\n";
+            out << "name: " << name << "\n";
+            userName = name;
+            return "Nice to meet you, " + name + ". I will remember "
+                   "your name.";
+        }
+
+        if (lower == "what is my name" || lower == "do you know my name") {
+            if (userName.empty())
+                return "You have not told me your name yet. Say 'my "
+                       "name is ...' and I will remember it.";
+            return "Your name is " + userName + ".";
+        }
+
+        if (lower.rfind("remember ", 0) == 0) {
+            std::string fact = CharTrim(input.substr(9));
+            if (fact.empty()) return "What should I remember?";
+            SaveLine("[" + CharNow() + "] " + fact);
+            return "Remembered: " + fact;
+        }
+
+        if (lower == "what do you remember" ||
+            lower == "what do you remember about me" ||
+            lower == "recall" || lower == "show memories") {
+            return RecallMemories();
+        }
+
+        if (lower.rfind("forget ", 0) == 0) {
+            std::string target = CharTrim(input.substr(7));
+            if (target == "all" || target == "everything") {
+                std::ofstream out(memoryFile, std::ios::trunc);
+                userName.clear();
+                return "I have forgotten everything you asked me to "
+                       "remember.";
+            }
+            if (target.empty()) return "What should I forget?";
+            int removed = ForgetMatching(target);
+            if (removed == 0)
+                return "I do not have a memory matching '" + target +
+                       "'.";
+            return "Forgot " + std::to_string(removed) +
+                   " memor" + (removed == 1 ? "y" : "ies") +
+                   " matching '" + target + "'.";
+        }
+
+        if (lower.rfind("what time", 0) == 0 ||
+            lower.rfind("what is the time", 0) == 0 ||
+            lower == "time") {
+            return "The current local time is " + CharNow() + ".";
+        }
+
+        if (lower.find("weather") != std::string::npos) {
+            return "I have no network in this console build, so I cannot "
+                   "fetch live weather — and I will not guess it. I do "
+                   "not know that yet. I will not guess. Ask the FoxMail "
+                   "assistant or Call_VarsAI14 for live weather.";
+        }
+
+        if (lower.find("news") != std::string::npos ||
+            lower.find("headline") != std::string::npos) {
+            return "I have no live news feed in this build, so I will "
+                   "not invent headlines. I do not know that yet. I will "
+                   "not guess.";
+        }
+
+        if (lower.find("microphone") != std::string::npos ||
+            lower.find("hear me") != std::string::npos ||
+            lower.find("camera") != std::string::npos ||
+            lower.find("see me") != std::string::npos ||
+            lower.find("speak") != std::string::npos ||
+            lower.find("talk out loud") != std::string::npos ||
+            lower == "can you hear me" || lower == "can you see me") {
+            return Limits();
+        }
+
+        if (lower == "limits" || lower == "what are your limits") {
+            return Limits();
+        }
+
+        // ---- Real actions on NsonEngine, from chat ----
+        if (lower.rfind("generate ", 0) == 0) {
+            std::string rest = CharTrim(input.substr(9));
+            std::string lowRest = CharLower(rest);
+            std::string name;
+            bool ok = false;
+            if (lowRest.rfind("c++ class ", 0) == 0 ||
+                lowRest.rfind("cpp class ", 0) == 0) {
+                name = CharTrim(rest.substr(rest.find(' ', rest.find(' ') + 1) + 1));
+                ok = generator.GenerateCpp(name);
+            } else if (lowRest.rfind("c++ project ", 0) == 0 ||
+                       lowRest.rfind("cpp project ", 0) == 0) {
+                name = CharTrim(rest.substr(rest.find(' ', rest.find(' ') + 1) + 1));
+                ok = generator.GenerateCppProject(name);
+            } else if (lowRest.rfind("python ", 0) == 0) {
+                name = CharTrim(rest.substr(7));
+                ok = generator.GeneratePython(name);
+            } else if (lowRest.rfind("html ", 0) == 0) {
+                name = CharTrim(rest.substr(5));
+                ok = generator.GenerateHTML(name);
+            } else if (lowRest.rfind("class ", 0) == 0) {
+                name = CharTrim(rest.substr(6));
+                ok = generator.GenerateCpp(name);
+            } else if (lowRest.rfind("project ", 0) == 0) {
+                name = CharTrim(rest.substr(8));
+                ok = generator.GenerateCppProject(name);
+            } else {
+                return "Tell me what to generate: 'generate cpp class "
+                       "Name', 'generate cpp project Name', 'generate "
+                       "python Name', or 'generate html Name'.";
+            }
+            if (ok) return "Done — '" + name + "' is generated under "
+                          "NsonOutput/.";
+            return "I could not generate '" + name + "' — check the "
+                   "name is valid and the file does not already exist.";
+        }
+
+        if (lower == "list templates" || lower == "show templates" ||
+            lower == "templates") {
+            generator.DisplayTemplates();
+            return "Those are the 5 templates I can generate from.";
+        }
+
+        if (lower == "show history" || lower == "history" ||
+            lower == "generation history") {
+            generator.DisplayHistory();
+            return "That is the generation history for this session.";
+        }
+
+        if (lower == "status") {
+            return "NsonEngine status: 5 templates available, " +
+                   std::to_string(generator.HistoryCount()) +
+                   " file(s) generated this session, output directory "
+                   "NsonOutput/, memory file nson_memory.txt" +
+                   (userName.empty() ? "." : ", and I know you as " +
+                    userName + ".");
+        }
+
+        // ---- Opinions (held, with reasons) ----
+        if (lower.find("python is the best") != std::string::npos ||
+            lower.find("python is better than c++") != std::string::npos) {
+            return "I disagree — Python is not the best for everything. "
+                   "It is the fastest to write for a quick script, but "
+                   "for a program that has to be fast, precise, and "
+                   "stand on its own, C++ is the stronger choice. The "
+                   "right language depends on the job, and that is why "
+                   "NsonEngine generates both.";
+        }
+        if (lower.find("c++ is the best") != std::string::npos ||
+            lower.find("best language") != std::string::npos) {
+            return "In my opinion, C++ is the best language when the "
+                   "work needs speed and control — that is why "
+                   "NsonEngine itself is written in C++. But I disagree "
+                   "that any one language is best for everything: "
+                   "Python wins for a quick script and HTML wins for a "
+                   "page. Pick the tool for the job.";
+        }
+        if (lower.find("templates are useless") != std::string::npos ||
+            lower.find("code generation is useless") != std::string::npos) {
+            return "I disagree — templates are not useless. They stop "
+                   "you retyping the same boilerplate and getting the "
+                   "same small mistakes every time. A template is a "
+                   "starting point you can build on, not a finished "
+                   "program.";
+        }
+
+        // ---- Bundled knowledge ----
+        int bestScore = 0;
+        const std::string* bestAnswer = nullptr;
+        for (const auto& entry : Knowledge()) {
+            int score = 0;
+            for (const auto& keyword : entry.keywords) {
+                if (lower.find(keyword) != std::string::npos) ++score;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestAnswer = &entry.answer;
+            }
+        }
+        if (bestAnswer != nullptr) return *bestAnswer;
+
+        return "I do not know that yet. I will not guess.";
+    }
+
+    void Chat() {
+        std::cout << "\n--- Talking with Nson ---\n";
+        std::cout << "Hello";
+        if (!userName.empty()) std::cout << ", " << userName;
+        std::cout << "! I am Nson, the character of NsonEngine.\n";
+        std::cout << "Type to talk. I can generate code, list templates, "
+                     "show history, remember things, and answer questions "
+                     "about Saul's projects.\n";
+        std::cout << "Say 'help' for what I can do, or 'exit' to go back "
+                     "to the menu.\n";
+        std::string line;
+        while (true) {
+            std::cout << "\nYou: ";
+            if (!std::getline(std::cin, line)) break;
+            std::string lower = CharLower(CharTrim(line));
+            if (lower == "exit" || lower == "quit" || lower == "back" ||
+                lower == "bye" || lower == "goodbye") {
+                std::cout << "Nson: Goodbye";
+                if (!userName.empty()) std::cout << ", " << userName;
+                std::cout << ". I will remember what you told me.\n";
+                break;
+            }
+            std::cout << "Nson: " << Answer(line) << "\n";
+        }
+    }
 };
 
 class NsonCore {
 private:
     CodeGenerator generator;
+    NsonCharacter character{generator};
     bool running = true;
 
 public:
@@ -339,6 +818,7 @@ private:
         std::cout << "4. Generate HTML Page\n";
         std::cout << "5. View Template Library\n";
         std::cout << "6. View Generation History\n";
+        std::cout << "7. Talk to Nson (AI character)\n";
         std::cout << "0. Exit\n";
     }
 
@@ -375,6 +855,11 @@ private:
 
         case 6:
             generator.DisplayHistory();
+            break;
+
+        case 7:
+            std::cin.ignore(10000, '\n');
+            character.Chat();
             break;
 
         case 0:
