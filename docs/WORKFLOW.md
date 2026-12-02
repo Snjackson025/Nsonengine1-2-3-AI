@@ -56,6 +56,43 @@ workflow file is added by hand in the GitHub web UI:
 create `.github/workflows/nson.yml` on the master branch and paste in
 the file contents.
 
+## The character: Nson
+
+Menu option **7. Talk to Nson (AI character)** opens a typed chat with
+Nson, the AI character of NsonEngine. The original menu behaviour is
+unchanged — chat is an added mode, and the engine still generates
+exactly as before.
+
+Nson can:
+
+- **Talk** — typed conversation in the program's own interface.
+- **Remember across runs** — `my name is ...`, `remember ...`,
+  `what do you remember`, `forget ...` / `forget all`, stored in
+  `nson_memory.txt` in the working directory.
+- **Answer from bundled knowledge** — NsonEngine itself, its 5
+  templates, and Saul's ecosystem (FoxMail, CALL-VARS,
+  Call_VarsAI14, the three-leg hub, 2ndOpinionAIDR, GeoFenceAI,
+  CLOAKINGC_AI, ForceFieldAI9, WebsiteEngineeringSite, Ascension
+  Engine, New Jerusalem AI, BlackLawAI).
+- **Hold opinions** — e.g. it disagrees that Python is the best
+  language for everything, with reasons.
+- **Never guess** — anything it does not know is answered exactly:
+  "I do not know that yet. I will not guess."
+- **Act from chat on the real engine** — `generate cpp class Name`,
+  `generate cpp project Name`, `generate python Name`,
+  `generate html Name` write real files under `NsonOutput/`;
+  `list templates`, `show history`, and `status` report the live
+  state.
+- **Tell the real local time** — `what time is it`.
+- **State honest limits** — no microphone, camera, or speaker in
+  this console build, and no network, so live news and weather are
+  honestly unavailable, never invented; it points to the FoxMail
+  assistant or Call_VarsAI14 for live data.
+
+`scripts/nson-check.sh` includes 18 scripted chat output checks, 2
+chat-generated files, memory-file verification, and 3
+memory-across-runs checks.
+
 ## Local check
 
 ```
