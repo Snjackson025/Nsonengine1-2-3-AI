@@ -78,8 +78,7 @@ public:
         return R"(#include <iostream>
 #include <string>
 
-int main(int argc, char** argv) {
-    { int va = voice_agent::Main(argc, argv); if (va >= 0) return va; }
+int main() {
     std::cout << "Hello from NsonEngine generated code!" << std::endl;
     return 0;
 }
@@ -880,7 +879,8 @@ private:
 
 }
 
-int main() {
+int main(int argc, char** argv) {
+    { int va = voice_agent::Main(argc, argv); if (va >= 0) return va; }
     NsonEngine::NsonCore engine;
     engine.Run();
 
